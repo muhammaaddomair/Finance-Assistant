@@ -5,6 +5,18 @@ import { getApiUser } from "@/lib/auth/get-api-user";
 import { createSupabaseServiceClient } from "@/lib/supabase/service";
 import { CsvImportResult, NormalizedTransaction } from "@/types/finance";
 
+function importErrorMessage(error: unknown) {
+  if (typeof error === "object" && error !== null && "code" in error && error.code === "PGRST205") {
+    return "The transactions table does not exist in Supabase yet. Run supabase/schema.sql in the Supabase SQL Editor, then try importing again.";
+  }
+
+  if (error instanceof Error && error.message.includes("Missing Supabase")) {
+    return "Supabase server environment variables are missing. Check .env.local and restart the dev server.";
+  }
+
+  return "Could not import transactions.";
+}
+
 export async function POST(request: NextRequest) {
   const { user, error } = await getApiUser(request);
   if (!user) return NextResponse.json({ error }, { status: 401 });
@@ -64,7 +76,7 @@ export async function POST(request: NextRequest) {
 
     result.imported = transactions.length;
     return NextResponse.json(result);
-  } catch {
-    return NextResponse.json({ error: "Could not import transactions." }, { status: 500 });
+  } catch (insertError) {
+    return NextResponse.json({ error: importErrorMessage(insertError) }, { status: 500 });
   }
 }
