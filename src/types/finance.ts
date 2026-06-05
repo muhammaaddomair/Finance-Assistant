@@ -11,6 +11,27 @@ export type FinanceIntent =
   | "memory_statement"
   | "unknown";
 
+export type AssistantTrace = {
+  intent: string;
+  dataSource: string;
+  dateRange?: {
+    start: string;
+    end: string;
+  };
+  filters?: Record<string, string | number | boolean | null>;
+  rowsScanned?: number;
+  llmInputPolicy: "aggregate_only" | "receipt_image" | "none";
+  rawTransactionsSentToLLM: false;
+  notes?: string[];
+};
+
+export type AssistantAnswer = {
+  answer: string;
+  response: string;
+  intent: FinanceIntent;
+  trace: AssistantTrace;
+};
+
 export type Transaction = {
   id: string;
   user_id: string;

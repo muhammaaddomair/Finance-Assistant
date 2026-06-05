@@ -113,5 +113,6 @@ export async function getComparison(supabase: SupabaseClient, userId: string) {
     currentTotal,
     previousTotal,
     difference: currentTotal - previousTotal,
+    rowsScanned: currentTransactions.length + previousTransactions.length,
   };
 }

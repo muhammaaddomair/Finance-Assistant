@@ -7,12 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import { FinanceIntent } from "@/types/finance";
+import { AssistantTrace, FinanceIntent } from "@/types/finance";
 
 type Message = {
   role: "user" | "assistant";
   content: string;
   intent?: FinanceIntent;
+  trace?: AssistantTrace;
 };
 
 const prompts = [
@@ -35,12 +36,15 @@ export function ChatBox() {
     setMessages((current) => [...current, { role: "user", content: message }]);
 
     try {
-      const payload = await apiFetch<{ response: string; intent: FinanceIntent }>("/api/chat", {
+      const payload = await apiFetch<{ answer?: string; response?: string; intent: FinanceIntent; trace?: AssistantTrace }>("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message }),
       });
-      setMessages((current) => [...current, { role: "assistant", content: payload.response, intent: payload.intent }]);
+      setMessages((current) => [
+        ...current,
+        { role: "assistant", content: payload.answer ?? payload.response ?? "", intent: payload.intent, trace: payload.trace },
+      ]);
     } catch (error) {
       setMessages((current) => [
         ...current,
@@ -64,6 +68,7 @@ export function ChatBox() {
               <div key={`${message.role}-${index}`} className={message.role === "user" ? "ml-auto max-w-[80%] rounded-md bg-primary p-3 text-sm text-primary-foreground" : "max-w-[80%] rounded-md bg-muted p-3 text-sm"}>
                 <p>{message.content}</p>
                 {message.intent ? <Badge className="mt-2" variant="secondary">{message.intent}</Badge> : null}
+                {message.trace ? <TraceDetails trace={message.trace} /> : null}
               </div>
             ))}
           </div>
@@ -88,5 +93,29 @@ export function ChatBox() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+function TraceDetails({ trace }: { trace: AssistantTrace }) {
+  const dateRange = trace.dateRange ? `${trace.dateRange.start} to ${trace.dateRange.end}` : "Not applicable";
+  const filters = trace.filters
+    ? Object.entries(trace.filters)
+        .map(([key, value]) => `${key}: ${String(value)}`)
+        .join(", ")
+    : "None";
+
+  return (
+    <details className="mt-3 rounded-md border border-border/70 bg-background/60 p-3 text-xs text-muted-foreground">
+      <summary className="cursor-pointer font-medium text-foreground">How this answer was produced</summary>
+      <div className="mt-2 space-y-1">
+        <p>Intent: {trace.intent}</p>
+        <p>Data used: {trace.dataSource}</p>
+        <p>Date range: {dateRange}</p>
+        <p>Filters: {filters}</p>
+        <p>Rows scanned: {trace.rowsScanned ?? 0}</p>
+        <p>LLM input policy: {trace.llmInputPolicy.replace("_", " ")}</p>
+        <p>Raw transactions sent to LLM: {trace.rawTransactionsSentToLLM ? "yes" : "no"}</p>
+      </div>
+    </details>
   );
 }
