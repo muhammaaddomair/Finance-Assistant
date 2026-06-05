@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import Papa from "papaparse";
 import { normalizeTransactionRow, transactionFingerprint } from "@/lib/finance/normalize-transaction";
-import { createSupabaseAdminClient, requireUser } from "@/lib/supabase/server";
+import { getApiUser } from "@/lib/auth/get-api-user";
+import { createSupabaseServiceClient } from "@/lib/supabase/service";
 import { CsvImportResult, NormalizedTransaction } from "@/types/finance";
 
 export async function POST(request: NextRequest) {
-  const { user, error } = await requireUser(request);
+  const { user, error } = await getApiUser(request);
   if (!user) return NextResponse.json({ error }, { status: 401 });
 
   const formData = await request.formData();
@@ -50,7 +51,7 @@ export async function POST(request: NextRequest) {
 
   try {
     if (transactions.length > 0) {
-      const supabase = createSupabaseAdminClient();
+      const supabase = createSupabaseServiceClient();
       const { error: insertError } = await supabase.from("transactions").insert(
         transactions.map((transaction) => ({
           ...transaction,

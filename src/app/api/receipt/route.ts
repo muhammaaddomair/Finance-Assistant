@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { extractReceiptDetails } from "@/lib/ai/receipt-extractor";
-import { createSupabaseAdminClient, requireUser } from "@/lib/supabase/server";
+import { getApiUser } from "@/lib/auth/get-api-user";
+import { createSupabaseServiceClient } from "@/lib/supabase/service";
 
 export async function POST(request: NextRequest) {
-  const { user, error } = await requireUser(request);
+  const { user, error } = await getApiUser(request);
   if (!user) return NextResponse.json({ error }, { status: 401 });
 
   const file = (await request.formData()).get("file");
@@ -12,7 +13,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const supabase = createSupabaseAdminClient();
+    const supabase = createSupabaseServiceClient();
     const extension = file.name.split(".").pop() ?? "jpg";
     const path = `${user.id}/${crypto.randomUUID()}.${extension}`;
     const { error: uploadError } = await supabase.storage.from("receipts").upload(path, file, {
@@ -37,14 +38,14 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
-  const { user, error } = await requireUser(request);
+  const { user, error } = await getApiUser(request);
   if (!user) return NextResponse.json({ error }, { status: 401 });
 
   const body = (await request.json()) as { receiptId?: string };
   if (!body.receiptId) return NextResponse.json({ error: "Missing receipt id." }, { status: 400 });
 
   try {
-    const supabase = createSupabaseAdminClient();
+    const supabase = createSupabaseServiceClient();
     const { data, error: selectError } = await supabase
       .from("receipt_uploads")
       .select("*")
