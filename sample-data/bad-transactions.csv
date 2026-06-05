@@ -1,0 +1,7 @@
+date,merchant,amount,category
+not-a-date,Unknown Store,abc,shopping
+2026/06/01,,45.20,groceries
+,Netflix,15.49,subscriptions
+2026-06-03,Uber,,transport
+2026-06-03,Uber,27.80,transport
+2026-06-03,Uber,27.80,transport

@@ -1,0 +1,21 @@
+date,merchant,amount,category
+2026-05-01,Whole Foods,84.22,groceries
+2026-05-02,Netflix,15.49,subscriptions
+2026-05-03,Uber,22.10,transport
+2026-05-05,Starbucks,6.80,dining
+2026-05-07,Amazon,129.99,shopping
+2026-05-10,Spotify,10.99,subscriptions
+2026-05-15,Rent Payment,1200.00,housing
+2026-05-18,Whole Foods,63.40,groceries
+2026-05-20,Uber,18.25,transport
+2026-05-22,Electric Company,92.75,utilities
+2026-06-01,Whole Foods,91.30,groceries
+2026-06-02,Netflix,15.49,subscriptions
+2026-06-03,Uber,27.80,transport
+2026-06-05,Starbucks,7.15,dining
+2026-06-07,Amazon,249.99,shopping
+2026-06-10,Spotify,10.99,subscriptions
+2026-06-15,Rent Payment,1200.00,housing
+2026-06-18,Whole Foods,73.95,groceries
+2026-06-20,Uber,21.40,transport
+2026-06-22,Electric Company,104.10,utilities
