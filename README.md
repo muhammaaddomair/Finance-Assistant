@@ -2,50 +2,105 @@
 
 ## Overview
 
-Personal Finance Assistant is a production-quality MVP for a take-home assessment. It is a Next.js 15 App Router application where users can authenticate with Supabase, import transactions from CSV, upload receipt images, set monthly budgets, detect recurring subscriptions, and ask an AI assistant plain-English questions about spending.
+Personal Finance Assistant is a full-stack AI finance MVP built for a Full Stack AI Engineer take-home assessment. It lets users authenticate, import transaction CSVs, review a finance dashboard, set category budgets, upload receipt images for extraction, detect recurring subscriptions, and ask an AI assistant natural-language questions about spending.
 
-## Features Completed
+This project prioritizes the hard parts of the assessment: multi-user financial data isolation, AI task routing, large-context handling, cost-aware model usage, and graceful failure handling.
 
-- Supabase sign up and sign in pages.
-- Auth-protected dashboard, transactions, upload, chat, and budgets routes.
-- CSV import with Papa Parse, normalization, invalid row reporting, and duplicate-looking row skips.
-- Finance dashboard with monthly spend, category chart, recent transactions, budget usage, and recurring charge detection.
-- AI chat with intent classification and deterministic database aggregation before OpenAI summarization.
-- Receipt image upload to Supabase Storage plus OpenAI vision extraction.
-- Monthly category budgets with 80% warning and 100% exceeded states.
-- SQL schema with indexes, profile trigger, and Row Level Security policies.
+Instead of building a generic chatbot over raw transactions, the assistant uses deterministic database queries first and only asks the LLM to summarize compact results. This makes the system faster, cheaper, safer, and more scalable as user data grows.
+
+## What Works
+
+- Supabase signup and login.
+- Server-side middleware protection for dashboard, transactions, upload, chat, and budgets pages.
+- CSV transaction import with PapaParse normalization, skipped-row reporting, and duplicate-looking row detection.
+- Dashboard with current-month spending, spending by category, recent transactions, budget usage, and recurring subscription detection.
+- Transactions table scoped to the authenticated user.
+- Monthly category budgets with warning and exceeded states.
+- Receipt image upload to Supabase Storage and OpenAI vision extraction.
+- Chat assistant with intent routing, deterministic data queries, compact OpenAI summarization, and query trace metadata.
+- Supabase schema with tables, indexes, profile trigger, and RLS policies.
 
 ## Architecture
 
 ```txt
-User -> Next.js UI -> Supabase Auth -> API Routes -> Supabase Postgres/Storage -> AI Router -> OpenAI
+User
+-> Next.js 15 App Router UI
+-> Supabase Auth
+-> Server middleware / API routes
+-> Supabase Postgres / Storage
+-> AI router
+-> OpenAI
 ```
 
-Client pages use Supabase Auth for sessions and send the bearer token to API routes. API routes verify the user, query only that user's data, and use a server-only Supabase service role key. The service role key is never exposed to client components.
+Client components use Supabase Auth to obtain a session token. API routes validate that token before performing work. After authentication, server routes may use the Supabase service-role client, but every sensitive query is explicitly scoped to the authenticated user's `user.id`.
 
 ## AI Routing Strategy
 
-Raw transaction history is not sent to the LLM. Chat uses this flow:
+The AI assistant is intentionally not a raw-data chatbot. It follows this flow:
 
-1. Classify the user intent locally.
-2. Resolve dates and categories where practical.
-3. Query Postgres deterministically for aggregates or top-N facts.
-4. Send only compact results to OpenAI.
-5. Return a concise natural-language answer.
+1. Classify the user's intent locally.
+2. Resolve dates, categories, and filters where practical.
+3. Query Supabase/Postgres for compact aggregates or top-N facts.
+4. Send only those compact facts to OpenAI.
+5. Return a natural-language answer with trace metadata.
 
-Supported intents include spending by category, biggest purchase, compare periods, summary, cutback suggestions, budget status, recurring charges, simple memory statements, and unknown fallback.
+Supported intents:
+
+```txt
+spending_by_category
+biggest_purchase
+compare_periods
+summary
+cutback_suggestions
+budget_status
+recurring_charges
+memory_statement
+unknown
+```
+
+## Why Full Transaction History Is Not Sent To The LLM
+
+A user may have years of financial data. Sending all rows to the model would be slow, expensive, privacy-sensitive, and eventually impossible due to context limits.
+
+This app uses a route-and-query architecture:
+
+1. Classify intent.
+2. Resolve dates/categories.
+3. Query Postgres for compact aggregates.
+4. Send only the minimum required facts to OpenAI.
+5. Generate a natural-language answer.
+
+This keeps simple questions fast and cheap while still allowing complex questions to use multi-step reasoning.
 
 ## Large Context Strategy
 
-The app avoids large-context prompts by summarizing data in SQL first. For example, "How much did I spend on groceries last month?" becomes a filtered category/date aggregate, not a prompt containing every transaction.
+The app treats the database as the source of truth and uses deterministic queries to reduce data before calling the model. For example, "How much did I spend on groceries last month?" becomes a category/date aggregate, not a prompt containing every transaction.
 
-## Cost and Latency Strategy
+The query trace shown in chat also makes this strategy visible to reviewers.
 
-Most finance questions send a small JSON facts object to `gpt-4o-mini`. If `OPENAI_API_KEY` is missing or the OpenAI call fails, the app still returns deterministic facts in a readable fallback. Receipt extraction uses OpenAI vision and is the highest-cost path.
+## Cost And Latency Strategy
+
+- Most finance questions use local classification plus database queries.
+- OpenAI receives small JSON fact objects instead of large transaction histories.
+- `gpt-4o-mini` is used for concise plain-English summarization.
+- If OpenAI is unavailable, deterministic facts are returned as a fallback.
+- Receipt extraction is the highest-cost path because it uses vision, so it is isolated from normal finance questions.
+
+## Security Model
+
+- Supabase Auth handles identity.
+- Protected pages are guarded by server-side middleware.
+- API routes validate the authenticated user before performing work.
+- The service-role key is only used server-side.
+- Client-provided `user_id` values are ignored.
+- All sensitive queries are explicitly scoped to the authenticated user.
+- Supabase RLS policies restrict users to their own records.
 
 ## Database Schema
 
-Run [supabase/schema.sql](supabase/schema.sql) in Supabase SQL Editor. It creates:
+Run [supabase/schema.sql](supabase/schema.sql) in the Supabase SQL Editor.
+
+Tables:
 
 - `profiles`
 - `transactions`
@@ -54,84 +109,181 @@ Run [supabase/schema.sql](supabase/schema.sql) in Supabase SQL Editor. It create
 - `user_memories`
 - `receipt_uploads`
 
-It also adds:
+Indexes:
 
 - `transactions_user_date_idx`
 - `transactions_user_category_idx`
 - `budgets_user_category_idx`
-- RLS policies so users can only read/write their own rows
-- A trigger to create/update a profile on signup
 
-Create a Supabase Storage bucket named `receipts`. This MVP uses public URLs for vision extraction; a production version should use signed URLs and stricter storage policies.
+RLS is enabled on all user-owned tables. Policies use `auth.uid()` so users can only access their own records.
+
+## API Routes
+
+- `GET /api/dashboard`: loads current-month dashboard data for the authenticated user.
+- `GET /api/transactions`: lists the authenticated user's transactions.
+- `POST /api/upload-csv`: parses and imports CSV rows, forcing `user_id` from the authenticated session.
+- `POST /api/receipt`: uploads a receipt image, extracts expense details, and stores extraction metadata.
+- `PUT /api/receipt`: saves an extracted receipt as a transaction for the authenticated user.
+- `POST /api/chat`: routes a finance question, queries data, and returns an answer plus trace metadata.
+- `GET /api/budgets`: returns budget usage for the authenticated user.
+- `POST /api/budgets`: upserts a category budget, forcing `user_id` from the authenticated session.
+
+## Query Trace
+
+Each assistant answer includes an optional trace showing:
+
+- Intent classification
+- Data source used
+- Date range
+- Filters
+- Rows scanned
+- Whether raw transactions were sent to the LLM
+
+This makes the assistant explainable and demonstrates that the system uses deterministic database queries before model calls.
+
+Example:
+
+```json
+{
+  "intent": "spending_by_category",
+  "dataSource": "transactions",
+  "dateRange": {
+    "start": "2026-05-01",
+    "end": "2026-05-31"
+  },
+  "filters": {
+    "category": "groceries"
+  },
+  "rowsScanned": 42,
+  "llmInputPolicy": "aggregate_only",
+  "rawTransactionsSentToLLM": false
+}
+```
+
+## CSV Import Handling
+
+CSV rows are normalized into:
+
+```ts
+{
+  date: string;
+  merchant: string;
+  amount: number;
+  category: string;
+  source: "csv";
+  raw: Record<string, unknown>;
+}
+```
+
+The importer handles missing dates, missing merchants, invalid amounts, missing categories, odd date formats where practical, invalid CSV files, and duplicate-looking rows within an import.
+
+## Receipt Extraction
+
+Receipt images are uploaded to a Supabase Storage bucket named `receipts`. The image URL is sent to OpenAI vision for extraction:
+
+```ts
+{
+  merchant: string | null;
+  date: string | null;
+  total: number | null;
+  category: string | null;
+  confidence: number;
+}
+```
+
+The user reviews extracted data before saving it as a transaction. If extraction fails or fields are incomplete, the app returns useful errors and avoids silently saving bad data.
+
+## Budget Tracking
+
+Budgets are stored by user and category. Current-month transaction totals are compared against each category's monthly limit.
+
+- Below 80%: normal
+- 80% to 99%: warning
+- 100% or more: exceeded
+
+## Recurring Subscription Detection
+
+Recurring charges are detected heuristically by grouping similar merchants and amounts with repeated monthly cadence. This is deliberately simple for the MVP but makes subscription detection visible on the dashboard and in chat.
 
 ## Edge Cases Handled
 
-- Empty transaction history returns useful empty states and chat guidance.
-- Invalid CSV rows are skipped with row-level errors.
-- Duplicate-looking rows are skipped within an import.
-- Missing categories are normalized to `Uncategorized`.
-- Ambiguous chat questions return capability guidance.
-- No matching finance data returns honest "not found" answers.
-- Budget categories with no transactions show 0% usage.
-- OpenAI errors fall back to deterministic facts or extraction failure objects.
-- Missing/invalid auth sessions return API errors and protected pages redirect to login.
+- Empty transaction history.
+- Invalid CSV files and invalid rows.
+- Duplicate-looking imported rows.
+- Missing categories.
+- Ambiguous or unsupported finance questions.
+- No matching spending data.
+- Budget category with no matching transactions.
+- Receipt extraction failure or incomplete extraction.
+- OpenAI API failure fallback.
+- Missing or invalid Supabase sessions.
+- Authenticated-user scoping for all sensitive API work.
 
-## Trade-offs and Limitations
+## Trade-offs And Limitations
 
-- Authentication is handled by Supabase.
-- Raw transaction history is not sent to the LLM.
-- Finance questions are answered through database aggregation plus AI summarization.
-- Receipt extraction uses OpenAI vision.
-- Merchant web lookup is intentionally stubbed.
-- Anomaly detection is simplified and currently stubbed.
-- Recurring detection is heuristic-based.
-- Client-side route protection is used for the MVP; production should add middleware.
-- Production would use background jobs, stronger categorization, queues, observability, rate limits, signed receipt URLs, and bank API integration.
+- No Plaid or real bank API integration.
+- Merchant web lookup is stubbed.
+- Receipt image URLs are simplified for the MVP.
+- Anomaly detection is basic.
+- Recurring subscriptions use heuristics.
+- Categorization is basic.
+- No background jobs yet.
+- No production observability yet.
 
-## What Was Stubbed or Simplified
+## What Was Intentionally Simplified
 
-- Merchant enrichment and web lookup.
-- Advanced memory application.
-- Anomaly detection.
-- Bank connections such as Plaid.
-- Background processing for receipt extraction.
+- CSV and receipt processing run inside request/response routes.
+- Receipt storage uses public URLs for vision extraction in the MVP.
+- The memory system only stores simple preference statements.
+- Category matching uses basic text matching.
+- Chat classification is rule-based to keep the routing explainable.
+- Tests are not yet included; verification relies on linting, type-checking, and production build.
 
-## Future Improvements
+## Future Production Improvements
 
-- Add middleware for server-side protected route redirects.
-- Add transaction editing and deletion.
-- Add bank API integration.
-- Improve category normalization with rules or embeddings.
-- Add signed storage URLs and private receipt buckets.
-- Add tests, observability, rate limiting, and background jobs.
+- Add Plaid or bank API integration.
+- Move CSV and receipt processing to background jobs.
+- Add queue-based AI workflows.
+- Add merchant enrichment.
+- Add stronger anomaly detection.
+- Add audit logs.
+- Add rate limiting.
+- Add OpenTelemetry/logging.
+- Add encrypted storage for sensitive finance metadata.
+- Add signed URLs for receipt images.
 
 ## Setup Instructions
 
-1. Install dependencies:
+1. Clone the repo.
+2. Install dependencies.
 
 ```bash
 npm install
 ```
 
-2. Copy environment values:
+3. Create `.env.local`.
 
-```bash
-cp .env.example .env.local
+```env
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+SUPABASE_SERVICE_ROLE_KEY=
+OPENAI_API_KEY=
+NEXT_PUBLIC_APP_URL=http://localhost:3000
 ```
 
-3. Fill in Supabase and OpenAI keys.
-
-4. Run [supabase/schema.sql](supabase/schema.sql) in Supabase SQL Editor.
-
-5. Create a public Supabase Storage bucket named `receipts`.
-
-6. Start the app:
+4. Run the Supabase schema from [supabase/schema.sql](supabase/schema.sql).
+5. Create a Supabase Storage bucket named `receipts`.
+6. Start the app.
 
 ```bash
 npm run dev
 ```
 
-Open `http://localhost:3000`.
+7. Open:
+
+```txt
+http://localhost:3000
+```
 
 ## Environment Variables
 
@@ -143,13 +295,22 @@ OPENAI_API_KEY=
 NEXT_PUBLIC_APP_URL=http://localhost:3000
 ```
 
-Never expose `SUPABASE_SERVICE_ROLE_KEY` to client components.
+Never expose `SUPABASE_SERVICE_ROLE_KEY` in client components, browser logs, screenshots, or committed files.
 
-## Sample CSV
+## Sample Data
 
-```csv
-date,merchant,amount,category
-2026-05-01,Whole Foods,83.21,Groceries
-2026-05-02,Netflix,15.99,Subscriptions
-2026-05-08,Shell,42.10,Transport
+Sample files are included under [sample-data](sample-data):
+
+- [transactions.csv](sample-data/transactions.csv): valid transactions across May and June 2026.
+- [bad-transactions.csv](sample-data/bad-transactions.csv): invalid and duplicate-looking rows for importer testing.
+- [receipt-example-notes.md](sample-data/receipt-example-notes.md): notes for receipt upload testing.
+
+## Verification
+
+The project should pass:
+
+```bash
+npm run lint
+npm run type-check
+npm run build
 ```
