@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 export default function HomePage() {
   return (
     <main className="min-h-screen">
-      <section className="mx-auto grid min-h-[88vh] max-w-6xl items-center gap-10 px-4 py-10 md:grid-cols-[1fr_420px]">
+      <section className="mx-auto grid max-w-6xl items-start gap-10 px-4 py-10 md:grid-cols-[1fr_420px] md:py-14">
         <div>
           <div className="mb-5 inline-flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm text-muted-foreground">
             <BarChart3 className="h-4 w-4 text-primary" />

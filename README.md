@@ -11,13 +11,14 @@ Instead of building a generic chatbot over raw transactions, the assistant uses 
 ## What Works
 
 - Supabase signup and login.
-- Server-side middleware protection for dashboard, transactions, upload, chat, and budgets pages.
+- Server-side middleware protection for dashboard, transactions, upload, chat, voice, and budgets pages.
 - CSV transaction import with PapaParse normalization, skipped-row reporting, and duplicate-looking row detection.
 - Dashboard with current-month spending, spending by category, recent transactions, budget usage, and recurring subscription detection.
 - Transactions table scoped to the authenticated user.
 - Monthly category budgets with warning and exceeded states.
-- Receipt image upload to Supabase Storage and OpenAI vision extraction.
-- Chat assistant with intent routing, deterministic data queries, compact OpenAI summarization, and query trace metadata.
+- Receipt image upload to Supabase Storage and OpenAI/Groq vision extraction fallback.
+- Chat assistant with intent routing, deterministic data queries, compact Groq/OpenAI summarization, and query trace metadata.
+- Dedicated voice assistant tab with browser voice input and local Supertonic voice output.
 - Supabase schema with tables, indexes, profile trigger, and RLS policies.
 
 ## Architecture
@@ -29,7 +30,7 @@ User
 -> Server middleware / API routes
 -> Supabase Postgres / Storage
 -> AI router
--> OpenAI
+-> Groq, with optional OpenAI fallback
 ```
 
 Client components use Supabase Auth to obtain a session token. API routes validate that token before performing work. After authentication, server routes may use the Supabase service-role client, but every sensitive query is explicitly scoped to the authenticated user's `user.id`.
@@ -41,7 +42,7 @@ The AI assistant is intentionally not a raw-data chatbot. It follows this flow:
 1. Classify the user's intent locally.
 2. Resolve dates, categories, and filters where practical.
 3. Query Supabase/Postgres for compact aggregates or top-N facts.
-4. Send only those compact facts to OpenAI.
+4. Return simple exact answers immediately, or send compact facts to Groq with OpenAI as fallback.
 5. Return a natural-language answer with trace metadata.
 
 Supported intents:
@@ -67,7 +68,7 @@ This app uses a route-and-query architecture:
 1. Classify intent.
 2. Resolve dates/categories.
 3. Query Postgres for compact aggregates.
-4. Send only the minimum required facts to OpenAI.
+4. Send only the minimum required facts to the configured LLM provider.
 5. Generate a natural-language answer.
 
 This keeps simple questions fast and cheap while still allowing complex questions to use multi-step reasoning.
@@ -81,9 +82,12 @@ The query trace shown in chat also makes this strategy visible to reviewers.
 ## Cost And Latency Strategy
 
 - Most finance questions use local classification plus database queries.
-- OpenAI receives small JSON fact objects instead of large transaction histories.
-- `gpt-4o-mini` is used for concise plain-English summarization.
-- If OpenAI is unavailable, deterministic facts are returned as a fallback.
+- Simple finance answers use deterministic templates and skip the LLM.
+- Groq receives small JSON fact objects instead of large transaction histories when the LLM is needed.
+- `llama-3.1-8b-instant` is used first for fast plain-English summarization.
+- If Groq is unavailable and `OPENAI_API_KEY` is configured, OpenAI is used as the LLM fallback.
+- If both LLM providers are unavailable, deterministic facts are returned as a fallback.
+- Optional Supertonic voice output runs locally, so spoken answers do not add another cloud AI hop.
 - Receipt extraction is the highest-cost path because it uses vision, so it is isolated from normal finance questions.
 
 ## Security Model
@@ -125,6 +129,7 @@ RLS is enabled on all user-owned tables. Policies use `auth.uid()` so users can 
 - `POST /api/receipt`: uploads a receipt image, extracts expense details, and stores extraction metadata.
 - `PUT /api/receipt`: saves an extracted receipt as a transaction for the authenticated user.
 - `POST /api/chat`: routes a finance question, queries data, and returns an answer plus trace metadata.
+- `POST /api/tts`: sends an assistant answer to a local Supertonic server and returns generated audio.
 - `GET /api/budgets`: returns budget usage for the authenticated user.
 - `POST /api/budgets`: upserts a category budget, forcing `user_id` from the authenticated session.
 
@@ -179,7 +184,7 @@ The importer handles missing dates, missing merchants, invalid amounts, missing 
 
 ## Receipt Extraction
 
-Receipt images are uploaded to a Supabase Storage bucket named `receipts`. The image URL is sent to OpenAI vision for extraction:
+Receipt images are uploaded to a Supabase Storage bucket named `receipts`. The image URL is sent to OpenAI vision for extraction, with Groq used as a fallback when `GROQ_API_KEY` and a vision-capable `GROQ_VISION_MODEL` are configured:
 
 ```ts
 {
@@ -192,6 +197,19 @@ Receipt images are uploaded to a Supabase Storage bucket named `receipts`. The i
 ```
 
 The user reviews extracted data before saving it as a transaction. If extraction fails or fields are incomplete, the app returns useful errors and avoids silently saving bad data.
+
+## Voice Output
+
+Assistant answers can be read aloud with Supertonic while Groq remains the reasoning provider. Start the local Supertonic HTTP server before using the speaker button in chat:
+
+```bash
+pip install "supertonic[serve]"
+supertonic serve --host 127.0.0.1 --port 7788
+```
+
+The app calls Supertonic's OpenAI-compatible `/v1/audio/speech` endpoint through `POST /api/tts`, so the browser never needs direct access to the local TTS server.
+
+Voice output timing is logged on the server as `[tts timing]`. Supertonic returns a complete WAV after synthesis, so playback starts after the audio file is generated instead of streaming from the first token.
 
 ## Budget Tracking
 
@@ -267,7 +285,19 @@ npm install
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_ANON_KEY=
 SUPABASE_SERVICE_ROLE_KEY=
+GROQ_API_KEY=
+GROQ_MODEL=llama-3.1-8b-instant
+GROQ_VISION_MODEL=
 OPENAI_API_KEY=
+OPENAI_MODEL=gpt-4o-mini
+OPENAI_VISION_MODEL=gpt-4o-mini
+LLM_TIMEOUT_MS=8000
+SUPERTONIC_BASE_URL=http://127.0.0.1:7788
+SUPERTONIC_MODEL=supertonic-3
+SUPERTONIC_VOICE=M1
+SUPERTONIC_RESPONSE_FORMAT=wav
+SUPERTONIC_SPEED=1.08
+SUPERTONIC_LANG=en
 NEXT_PUBLIC_APP_URL=http://localhost:3000
 ```
 
@@ -291,7 +321,19 @@ http://localhost:3000
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_ANON_KEY=
 SUPABASE_SERVICE_ROLE_KEY=
+GROQ_API_KEY=
+GROQ_MODEL=llama-3.1-8b-instant
+GROQ_VISION_MODEL=
 OPENAI_API_KEY=
+OPENAI_MODEL=gpt-4o-mini
+OPENAI_VISION_MODEL=gpt-4o-mini
+LLM_TIMEOUT_MS=8000
+SUPERTONIC_BASE_URL=http://127.0.0.1:7788
+SUPERTONIC_MODEL=supertonic-3
+SUPERTONIC_VOICE=M1
+SUPERTONIC_RESPONSE_FORMAT=wav
+SUPERTONIC_SPEED=1.08
+SUPERTONIC_LANG=en
 NEXT_PUBLIC_APP_URL=http://localhost:3000
 ```
 

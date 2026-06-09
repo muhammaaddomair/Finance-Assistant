@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BarChart3, Bot, CreditCard, LayoutDashboard, LogOut, PiggyBank, Upload } from "lucide-react";
+import { BarChart3, Bot, CreditCard, LayoutDashboard, LogOut, Mic, PiggyBank, Upload } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -13,6 +13,7 @@ const navItems = [
   { href: "/transactions", label: "Transactions", icon: CreditCard },
   { href: "/upload", label: "Upload", icon: Upload },
   { href: "/chat", label: "Chat", icon: Bot },
+  { href: "/voice", label: "Voice", icon: Mic },
   { href: "/budgets", label: "Budgets", icon: PiggyBank },
 ];
 

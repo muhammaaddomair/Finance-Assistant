@@ -10,6 +10,8 @@ export function classifyIntent(message: string): FinanceIntent {
   if (/(summarize|summary|overview|how am i doing)/.test(lower)) return "summary";
   if (/(more than usual|compare|versus|vs|last month|usual)/.test(lower)) return "compare_periods";
   if (/(biggest|largest|highest|most expensive)/.test(lower)) return "biggest_purchase";
+  if (/(item|purchase|transaction|thing|merchant).*(spend|spent|cost).*(most|highest|largest|biggest)/.test(lower)) return "biggest_purchase";
+  if (/(spend|spent|cost).*(most|highest|largest|biggest).*(item|purchase|transaction|thing|merchant)/.test(lower)) return "biggest_purchase";
   if (/(spend|spent|how much|total).*(groceries|grocery|food|restaurant|transport|shopping|rent|utilities|coffee|category)/.test(lower)) {
     return "spending_by_category";
   }
